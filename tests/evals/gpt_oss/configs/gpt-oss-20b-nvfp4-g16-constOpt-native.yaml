@@ -1,0 +1,31 @@
+# NVFP4 (group_size=16, FP4 E2M1 + per-block E4M3 scale) K+V variant,
+# single-c=0.165 (no line search). Production-NVFP4-aligned format used
+# on NVIDIA Blackwell, but here we test the format on AMD MI355 via
+# fakequant — we want to know how the codebook + scale precision combo
+# performs *independent* of hardware.
+#
+# Config:
+#   - group_size = 16 (NVFP4 native; vs 32 for our default FP4 path)
+#   - per-block scale: E4M3 (3 mantissa bits, signed FP8) — matches
+#     NVFP4 spec
+#   - per-tensor FP32 scale: omitted (no-op for post-fold values in
+#     [-1, 1]; would matter if E4M3 dynamic range was binding)
+#   - single-c=0.165 (constOpt; matches FP4 g=32 constOptC165 baseline c)
+#   - rotate=True, do_normfold=True (same as production FP4 path)
+#
+# Reference scores (single-seed):
+#   FP4 K+V nScale @ g=32:      0.5492  (FP16 per-block, 8-scale per-magn)
+#   ref_tq_t4nc int4 (prod):    0.5385
+#   FP4 K+V optScale @ g=32:    0.5297  (E2 baseline)
+#   FP4 K+V constOptC165 @ g=32: 0.5028 (FP16 per-block, single-c=0.165)
+#   MXFP4 K+V (rot+fold) @ g=32: 0.4899 (UE8M0 scale, 0 mantissa bits)
+#
+# Hypothesis: NVFP4 const should land between MXFP4 (0.4899, UE8M0 = 0
+# mantissa bits) and FP4-FP16 const (0.5028, 10 mantissa bits) — closer
+# to FP4-FP16 since 3 mantissa bits ≈ FP16 precision for our use case.
+# If NVFP4 const ≈ 0.50, NVFP4 is a viable production path on Blackwell.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype nvfp4_g16_constOpt_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.2"

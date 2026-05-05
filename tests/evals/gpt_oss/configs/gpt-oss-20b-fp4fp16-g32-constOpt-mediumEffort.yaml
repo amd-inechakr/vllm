@@ -1,0 +1,8 @@
+# Medium-reasoning-effort variant of FP4+FP16 per-block scale with constOpt
+# c=0.156 (single global constant, no line search).
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_constOpt_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.7"

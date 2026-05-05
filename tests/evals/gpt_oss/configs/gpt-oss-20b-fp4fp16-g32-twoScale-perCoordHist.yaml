@@ -1,0 +1,22 @@
+# Calibration run for the two-scale K+V variant. Same dispatch as the eval
+# config, but with per-(layer_tag, kv_head, group_within_head) (c_in, c_out)
+# pair-pick logging enabled. Both /K and /V layer_tags get populated.
+#
+# Dump location: /dev/shm/opt_two_scale_per_coord_<pid>.json (one per TP worker)
+# Threshold (FP4FP16_LOG_TWO_SCALE_PER_COORD_AFTER) controls how many
+# _per_group_optimal_two_scale calls accumulate before the dump fires.
+#
+# We don't care about the GPQA score from this run — only the dump. The dump
+# tells us which coords actually pick c_in != c_out (where the second scale
+# pays off) vs where the line search collapses to c_in ≈ c_out (second scale
+# is dead weight).
+#
+# enforce_eager: dump fires deterministically without cudagraph.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: true
+server_args: "--kv-cache-dtype fp4fp16_g32_twoScale_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"
+env:
+  FP4FP16_LOG_TWO_SCALE_PER_COORD: "1"
+  FP4FP16_LOG_TWO_SCALE_PER_COORD_AFTER: "5000"

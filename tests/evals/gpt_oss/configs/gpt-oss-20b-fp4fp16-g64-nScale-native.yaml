@@ -1,0 +1,25 @@
+# 8-scale per-magnitude FP4 K+V variant, group_size=64 (vs default 32).
+# Same fixed global constants from the synthetic Lloyd-iterative MSE-optimal
+# fit at d=64 used by fp4fp16_g32_nScale_native — they were fit at g=32 but
+# expected to be approximately optimal at g=64 too (within-block stats are
+# close enough). If g=64 result underperforms, refit synthetically as a
+# follow-up.
+#
+# Synthetic ENOB vs Lloyd-Max (FP4 + FP16 per-block scale):
+#   group=32: +0.22 ENOB (current FP4 nScale, +0.13 with 7 magnitude consts)
+#   group=64:  0.00 ENOB (ties Lloyd-Max — half the per-block scale storage)
+#
+# Tests whether moving from g=32 to g=64 retains model accuracy. If so,
+# g=64 is the cheaper-storage default (saves 8 B/tok/head at gpt-oss-20b
+# head_dim=64 → ~0.4 KiB/tok smaller vs g=32).
+#
+# Reference scores (single-seed unless noted):
+#   FP4 K+V nScale @ g=32:      0.5492  (target — match within noise)
+#   ref_tq_t4nc int4 (prod):    0.5385
+#   E2 (FP4 K+V optScale):      0.5297
+#   constOptC165 n=2 mean:      0.5028
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g64_nScale_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.2"

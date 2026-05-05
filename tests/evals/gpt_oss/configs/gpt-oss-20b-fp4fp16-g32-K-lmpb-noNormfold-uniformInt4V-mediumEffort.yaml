@@ -1,0 +1,14 @@
+# Variant A: K=LMpb (no normfold) + V=uniformInt4
+# Tests whether the per-token L2 normfold is redundant on top of per-block
+# absmax (per-block absmax is scale-invariant w.r.t. the input vector, so
+# the LMpb codebook should produce identical reconstructions with or without
+# normfold; removing it saves 1 FP16/token + a per-token L2 op).
+#
+# Reference: K=LMpb-with-normfold + V=uniformInt4 medium = 0.6402
+# Reference: TQ-t4nc baseline medium = 0.6471
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_K_lmpb_noNormfold_uniformInt4V_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.7"

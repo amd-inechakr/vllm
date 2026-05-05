@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+#
+# Calibration feasibility test: same dispatch as E1 (fp4fp16_g32_K_optScale)
+# but with enforce_eager=true and FP4FP16_LOG_PER_COORD=1 so the line search
+# logs picked-c counts per (layer_name, kv_head, group_within_head) coordinate
+# instead of aggregating globally. Dump location:
+#   /dev/shm/opt_c_per_coord_<pid>.json
+# We only care about the dump; the eval metric is irrelevant.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: true
+server_args: "--kv-cache-dtype fp4fp16_g32_K_optScale_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"

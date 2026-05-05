@@ -1,0 +1,19 @@
+# Two-scale FP4 K+V variant. Per-block, line-search over (c_in, c_out)
+# pairs from a 3x3 grid (c_in, c_out in {0.150, 0.165, 0.185}); inner FP4
+# codepoints (|level| <= 1.5) get c_in * absmax, outer get c_out * absmax.
+# Bit-toggled in dequant (one cmov on the FP4 exp MSB). Storage: +2 B/group
+# vs single-scale FP4+FP16 (one extra FP16 scale per group), ~+0.4 KiB/tok
+# at gpt-oss-20b head_dim=64 — about 1.2% above E2/constOpt baselines.
+#
+# Reference rows (from RESULTS.json):
+#   E2 (line-search single c, K+V):       0.5297 (n=1)
+#   constOptC165 (n=2 mean):              0.5028
+#   A3 (absmax/6 K+V):                    0.4968
+# If twoScale beats this cluster, the bit-toggled second scale earns its
+# storage. If it lands within ±2 pp of the cluster, the second scale is
+# dead weight and can be dropped.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_twoScale_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"

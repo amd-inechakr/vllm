@@ -1,0 +1,18 @@
+# K+V LMpb, K AND V skip Hadamard rotation. K also skips normfold.
+# The leanest possible kernel: no rotation anywhere, no per-token math,
+# just per-block absmax + register-resident Lloyd LUT on both sides.
+#
+# Compare to:
+#   K+V LMpb-noNormfold-noVRotation (K rotated, V not): 0.6736
+# If this matches within noise, K rotation is also unnecessary.
+# If this drops significantly, K rotation matters even when V rotation doesn't.
+#
+# Hypothesis: K rotation matters MORE than V rotation because K participates
+# in Q·K^T dot products (channel asymmetry → outlier attention scores), while
+# V is just summed via softmax weights. Expect this to drop by >1σ.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_lmpb_noNormfold_noKRotation_noVRotation_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.5"

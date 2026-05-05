@@ -1,0 +1,14 @@
+# Calibration v2: same dispatch as G1 (line search K + uniform-int4 V) but
+# with FP4FP16_LOG_AMAX_BIT_MSE=1 logging conditional MSE per (bit_22, c).
+# Used to find the *MSE-optimal constant* per amax-bit (vs the previous
+# instrumentation which captured per-token-best mode and misled us).
+#
+# Dump: /dev/shm/opt_c_amax_bit_mse_<pid>.json after FP4FP16_LOG_AMAX_BIT_MSE_AFTER calls.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: true
+server_args: "--kv-cache-dtype fp4fp16_g32_K_optScale_uniformInt4V_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"
+env:
+  FP4FP16_LOG_AMAX_BIT_MSE: "1"
+  FP4FP16_LOG_AMAX_BIT_MSE_AFTER: "2000"

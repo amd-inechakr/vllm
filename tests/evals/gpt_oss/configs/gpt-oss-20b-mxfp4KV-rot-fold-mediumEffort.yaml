@@ -1,0 +1,13 @@
+# Medium-effort MXFP4 K+V (rot + fold + UE8M0 per-block scale, group=32).
+# Microscaling FP4 = OCP MX-FP4 spec: FP4 E2M1 codepoints + UE8M0 (8-bit
+# unsigned, 0 mantissa) per-block scale. Same rotation+normfold pipeline
+# as production FP4 path; the difference is the per-block scale precision.
+#
+# Reference: low-effort MXFP4 K+V was 0.4899 in earlier work; expect ~0.61
+# at medium effort if the relative ordering holds.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+enforce_eager: false
+server_args: "--kv-cache-dtype mxfp4KV_rot_fold_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.5"

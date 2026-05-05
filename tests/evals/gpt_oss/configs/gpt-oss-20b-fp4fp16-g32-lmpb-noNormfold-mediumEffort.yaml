@@ -1,0 +1,9 @@
+# Variant B: K+V LMpb, K skips per-token L2 normfold
+# Tests whether removing K-side normfold (combined with full LMpb V) gives
+# the same accuracy as the K+V LMpb baseline (0.6559) at lower kernel cost.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_lmpb_noNormfold_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.7"

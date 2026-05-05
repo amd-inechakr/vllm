@@ -1,0 +1,20 @@
+# Calibration run for the closed-form independent-fit diagnostic.
+# Uses the standard fp4fp16_g32_native dispatch (single-c absmax/6 quant),
+# but with FP4FP16_LOG_INDEPENDENT_TWO_SCALE=1 enabled so the snap step
+# logs per-group, closed-form c_in* and c_out* (continuous, decoupled,
+# not snapped to any line-search grid) per (layer, head, group) coord.
+#
+# Dump location: /dev/shm/opt_independent_two_scale_<pid>.json (one per TP
+# worker). Logs running stats (n, sum, sum_sq) and 50-bin histograms
+# (over 0.10 ≤ c ≤ 0.30) per coord per scale (c_in* / c_out*).
+#
+# We don't care about the GPQA score here — only the dump. Threshold = 0
+# so the test always passes regardless of measured score.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: true
+server_args: "--kv-cache-dtype fp4fp16_g32_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"
+env:
+  FP4FP16_LOG_INDEPENDENT_TWO_SCALE: "1"
+  FP4FP16_LOG_INDEPENDENT_TWO_SCALE_AFTER: "5000"

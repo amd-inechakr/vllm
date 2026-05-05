@@ -1,0 +1,12 @@
+# High-reasoning-effort variant of K=LMpb, V=uniformInt4 (apples-to-apples
+# K-side LMpb isolation). Identical dispatch to the `low` variant, only
+# reasoning_effort changes. Pairs with the highEffort TQ-t4nc baseline.
+#
+# Low-effort single-seed result: 0.5480 vs TQ-t4nc 0.5385 (+0.95 pp ≈ 0.5σ).
+# Within noise; high effort to test if the K-side advantage is real.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "high"
+eval_timeout_seconds: 36000  # 10h; high-effort GPQA exceeds the 30-min default
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_K_lmpb_uniformInt4V_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 4 --gpu-memory-utilization 0.4"

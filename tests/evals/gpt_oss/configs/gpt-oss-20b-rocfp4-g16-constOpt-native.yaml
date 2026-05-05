@@ -1,0 +1,29 @@
+# rocFP4 (group_size=16, FP4 E2M1 + per-block UE5M3 scale) K+V variant,
+# single-c=0.165 (no line search). UE5M3 = unsigned 5e+3m FP8, bias 15.
+# Range 2^-17 to ~2^16 — wide enough that no per-tensor scale is needed.
+# Both const and optScale variants pair with NVFP4 const/optScale to
+# isolate "unsigned vs signed FP8 scale" as the only structural diff.
+#
+# Config:
+#   - group_size = 16 (rocFP4 native)
+#   - per-block scale: UE5M3 (3 mantissa bits, unsigned FP8) — round-to-
+#     nearest snap via 247-entry positive-values table (transcribed from
+#     rotorquant/.../scripts/plot_fp4_taxonomy.py:ue5m3_positive_values)
+#   - single-c=0.165 (constOpt, matches FP4 g=32 constOptC165 baseline c)
+#   - rotate=True, do_normfold=True
+#
+# Reference scores (single-seed):
+#   FP4 K+V nScale @ g=32:      0.5492
+#   ref_tq_t4nc int4 (prod):    0.5385
+#   FP4 K+V optScale @ g=32:    0.5297  (E2 baseline)
+#   FP4 K+V constOptC165 @ g=32: 0.5028
+#   MXFP4 K+V (rot+fold) @ g=32: 0.4899  (UE8M0, 0 mantissa bits)
+#
+# Hypothesis: rocFP4 const ≈ NVFP4 const (both 3 mantissa bits in scale,
+# range difference is irrelevant for post-fold values in [-1, 1]).
+# Expected ~0.50.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype rocfp4_g16_constOpt_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.2"

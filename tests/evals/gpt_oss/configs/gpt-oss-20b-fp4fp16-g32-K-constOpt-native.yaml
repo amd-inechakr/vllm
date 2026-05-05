@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+#
+# I-batch variant: fixed constant c=0.156 for FP4+FP16 per-block scale,
+# instead of the per-group line search in `optScale` variants. Tests if a
+# global synthetic-derived constant captures most of the optScale benefit
+# at zero runtime cost. See FP4_KV_QUANT_GPQA.md.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.30
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_K_constOpt_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"

@@ -1,0 +1,24 @@
+# 2a-bonus test: same as I2 (`fp4fp16_g32_constOpt_native`, c=0.156) but with
+# c=0.165 — the empirical mode from per-coord histograms (5000 calls × 2 ranks)
+# collected in 1c. 82.8% of (rank, layer, head, group) coords pick c=0.165 as
+# their modal value (see findings/results/gpt_oss_gpqa/calibration_c_lookup.json).
+#
+# If this run matches runtime E2 (`fp4fp16_g32_optScale_native` = 0.5297) within
+# noise, the per-group line search is unnecessary at deployment time — a single
+# global constant captures the win at zero runtime cost. Per-coord lookup
+# (full 2a) becomes unnecessary.
+#
+# If it falls short (target: >=0.5240, recover the line-search win), then per-coord
+# variation does real work and we proceed to full 2a.
+#
+# Reference numbers from RESULTS.json:
+#   E2 (line search):    0.5297
+#   I2 (constant c=0.156): 0.4905  (synthetic prediction; lost by 3.9 pp)
+#   A3 (absmax/6 = c=1/6 ≈ 0.167): 0.4968
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_constOpt_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"
+env:
+  FP4FP16_CONSTANT_C: "0.165"

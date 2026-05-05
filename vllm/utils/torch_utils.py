@@ -46,6 +46,7 @@ STR_DTYPE_TO_TORCH_DTYPE = {
     "turboquant_4bit_nc": torch.uint8,
     "turboquant_k3v4_nc": torch.uint8,
     "turboquant_3bit_nc": torch.uint8,
+    "lmpb_g32_packed": torch.uint8,
     "nvfp4": torch.uint8,
 }
 
@@ -364,8 +365,72 @@ def resolve_kv_cache_dtype_string(
 def kv_cache_dtype_str_to_dtype(
     kv_cache_dtype: str, model_config: ModelConfig
 ) -> torch.dtype:
-    if kv_cache_dtype == "auto":
-        # Model config may not be specified for unit tests, default to float16
+    if kv_cache_dtype in (
+        "auto",
+        "fp4fp16_g32_native",
+        "fp4fp16_g32_K_native",
+        "fp4fp16_g32_K_noNormfold_native",
+        "fp4fp16_g32_K_noRotation_native",
+        "fp4fp16g32K_mxfp4V_native",
+        "mxfp4_k_native",
+        "mxfp4_v_native",
+        "fp4fp16K_noRot_uniformInt4V_native",
+        "fp4fp16K_noRot_mxfp4V_native",
+        "fp4fp16K_noRot_mxfp4Vg64_native",
+        "fp4fp16K_noRot_fp4fp16Vg32_native",
+        "fp4fp16K_noRot_fp4fp16Vg64_native",
+        "fp4fp16_g32_K_optScale_native",
+        "fp4fp16_g32_optScale_native",
+        "fp4fp16_g32_K_NC_native",
+        "fp4fp16_g32_optScale_noRotation_native",
+        "mxfp4_K_fp16norm_native",
+        "fp4fp16_g32_K_optScale_uniformInt4V_native",
+        "fp4fp16_g32_K_constOpt_uniformInt4V_native",
+        "fp4fp16_g32_K_lmpb_uniformInt4V_native",
+        "fp4fp16_g32_K_lmpb_noNormfold_uniformInt4V_native",
+        "tq_lloyd_K_uniformInt4V_fakequant_native",
+        "fp4fp16_g32_K_lmpb_noNormfold_V_int4PerBlock_noRot_native",
+        "fp4fp16_g32_K_lmpb_noNormfold_V_int4PerChannel_native",
+        "fp4fp16_g32_K_lmpb_noNormfold_V_fp4ConstOpt_noRot_native",
+        "fp4fp16_g32_KV_tqLloyd_perToken_noRot_native",
+        "fp4fp16_g32_K_tqLloyd_rot_V_tqLloyd_noRot_native",
+        "fp4fp16_g32_K_tqLloyd_V_uniformInt4_native",
+        "fp4fp16_g32_lmpb_noNormfold_native",
+        "fp4fp16_g32_lmpb_noNormfold_noVRotation_native",
+        "fp4fp16_g32_lmpb_noNormfold_noKRotation_noVRotation_native",
+        "fp4fp16_g32_K_amaxBitC_uniformInt4V_native",
+        "mxfp4K_rot_fold_native",
+        "mxfp4K_rot_fold_mxfp4V_native",
+        "mxfp4KV_rot_fold_native",
+        "fp4fp16_g32_K_constOpt_native",
+        "fp4fp16_g32_constOpt_native",
+        "fp4fp16_K_absmax6_V_optScale_native",
+        "fp4fp16_g32_optScale_fast_native",
+        "fp4fp16_g32_K_twoScale_native",
+        "fp4fp16_g32_twoScale_native",
+        "fp4fp16_g32_K_optScale_V_twoScale_native",
+        "fp4fp16_g32_nScale_native",
+        "fp4fp16_g32_K_optScale_V_nScale_native",
+        "fp4fp16_g32_lmpb_native",
+        "fp4fp16_g32_K_optScale_V_lmpb_native",
+        "fp4fp16_g64_nScale_native",
+        "int4_g32_constOpt_native",
+        "int4_g32_nScale_native",
+        "nvfp4_g16_constOpt_native",
+        "nvfp4_g16_optScale_native",
+        "rocfp4_g16_constOpt_native",
+        "rocfp4_g16_optScale_native",
+        "mxfp4K_rot_fold_aiter_native",
+        "mxfp4K_rot_fold_aiter_mxfp4V_aiter_native",
+        "mxfp4KV_rot_fold_aiter_native",
+        "mxfp4V_aiter_native",
+        "mxfp4_Kaiter_Vceil_native",
+        "mxfp4_Kceil_Vaiter_native",
+    ):
+        # All fp4fp16_g32_* variants use the standard fp16/bf16 KV cache and
+        # snap K and/or V values via a pre-write hook (see attention.py
+        # unified_kv_cache_update). Storage dtype is the model's native dtype.
+        # Model config may not be specified for unit tests, default to float16.
         return model_config.dtype if model_config else torch.half
     return STR_DTYPE_TO_TORCH_DTYPE[kv_cache_dtype]
 

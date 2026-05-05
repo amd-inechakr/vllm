@@ -1,0 +1,23 @@
+# Mixed K-line-search + V-8-scale-const variant. K uses the existing
+# 7-candidate single-c line search (E2's K side); V uses 8-scale per-
+# magnitude FP4 with fixed global constants. Isolates V's potential
+# per-magnitude signal without touching K (which the histogram showed is
+# single-scale-optimal).
+#
+# Constants for V (from fp4_n_scale_results.json, synthetic d=64 fit):
+#   c_0.5 = 0.215, c_1 = 0.217, c_1.5 = 0.221, c_2 = 0.228,
+#   c_3   = 0.199, c_4 = 0.190, c_6   = 0.161
+#
+# Storage cost: K = 1 FP16 scale per group (line-searched single c);
+# V = absmax-only (no per-block scale storage; just 7 globals baked in).
+#
+# Reference rows (single-seed unless noted):
+#   E2 (K+V optScale single-c):           0.5297
+#   constOptC165 (n=2 mean):              0.5028
+#   K=optScale + V=twoScale:              0.5082
+#   K+V twoScale:                         0.5019
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_K_optScale_V_nScale_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"

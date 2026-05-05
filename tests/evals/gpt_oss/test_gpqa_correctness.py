@@ -46,7 +46,12 @@ def ensure_tiktoken_files():
             print(f"  {filename} already exists.")
 
 
-def run_gpqa_eval(model_name: str, base_url: str, reasoning_effort: str) -> float:
+def run_gpqa_eval(
+    model_name: str,
+    base_url: str,
+    reasoning_effort: str,
+    eval_timeout: int = 1800,
+) -> float:
     """Run GPQA evaluation using the gpt-oss evaluation package."""
 
     # Build the command to run the evaluation
@@ -77,7 +82,7 @@ def run_gpqa_eval(model_name: str, base_url: str, reasoning_effort: str) -> floa
             cmd,
             text=True,
             capture_output=True,
-            timeout=1800,  # 30 minute timeout
+            timeout=eval_timeout,
             env=eval_env,
         )
 
@@ -121,14 +126,16 @@ def test_gpqa_correctness(config_filename):
     server_args_str = eval_config.get("server_args", "")
     server_args = shlex.split(server_args_str) if server_args_str else []
 
-    # Add standard server arguments
-    server_args.extend(
-        [
-            "--trust-remote-code",
-            "--enforce-eager",
-            "--disable-uvicorn-access-log",
-        ]
-    )
+    # Add standard server arguments. enforce_eager defaults to True for
+    # backward compat with existing YAMLs; set `enforce_eager: false` in
+    # YAML to allow cudagraph capture (e.g. KV-quant fakequant comparisons).
+    standard_args = [
+        "--trust-remote-code",
+        "--disable-uvicorn-access-log",
+    ]
+    if eval_config.get("enforce_eager", True):
+        standard_args.append("--enforce-eager")
+    server_args.extend(standard_args)
 
     # Build server environment with tiktoken path and any config-specified vars
     server_env = {"TIKTOKEN_ENCODINGS_BASE": str(TIKTOKEN_DATA_DIR)}
@@ -136,10 +143,12 @@ def test_gpqa_correctness(config_filename):
         server_env.update(eval_config["env"])
 
     reasoning_effort = eval_config.get("reasoning_effort", "low")
+    eval_timeout = eval_config.get("eval_timeout_seconds", 1800)
 
     print(f"Starting GPQA evaluation for model: {eval_config['model_name']}")
     print(f"Expected metric threshold: {eval_config['metric_threshold']}")
     print(f"Reasoning effort: {reasoning_effort}")
+    print(f"Eval subprocess timeout: {eval_timeout}s")
     print(f"Server args: {' '.join(server_args)}")
     print(f"Server environment variables: {server_env}")
 
@@ -154,7 +163,10 @@ def test_gpqa_correctness(config_filename):
         print(f"Server started at: {base_url}")
 
         measured_metric = run_gpqa_eval(
-            eval_config["model_name"], base_url, reasoning_effort
+            eval_config["model_name"],
+            base_url,
+            reasoning_effort,
+            eval_timeout=eval_timeout,
         )
         expected_metric = eval_config["metric_threshold"]
 

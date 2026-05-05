@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+import os
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -335,6 +336,77 @@ class Attention(nn.Module, AttentionLayerBase):
             cache_config.enable_prefix_caching = False
 
         impl_cls = self.attn_backend.get_impl_cls()
+        # fp4fp16_g32_* variants all use the standard fp16/bf16 storage path;
+        # the FP4/MXFP4 snap is applied via a Python pre-write hook in
+        # unified_kv_cache_update. The impl/kernels must therefore see "auto"
+        # so they don't try to interpret it as an fp8/quant flavor.
+        impl_kv_cache_dtype = (
+            "auto"
+            if kv_cache_dtype
+            in (
+                "fp4fp16_g32_native",
+                "fp4fp16_g32_K_native",
+                "fp4fp16_g32_K_noNormfold_native",
+                "fp4fp16_g32_K_noRotation_native",
+                "fp4fp16g32K_mxfp4V_native",
+                "mxfp4_k_native",
+                "mxfp4_v_native",
+                "fp4fp16K_noRot_uniformInt4V_native",
+                "fp4fp16K_noRot_mxfp4V_native",
+                "fp4fp16K_noRot_mxfp4Vg64_native",
+                "fp4fp16K_noRot_fp4fp16Vg32_native",
+                "fp4fp16K_noRot_fp4fp16Vg64_native",
+                "fp4fp16_g32_K_optScale_native",
+                "fp4fp16_g32_optScale_native",
+                "fp4fp16_g32_K_NC_native",
+                "fp4fp16_g32_optScale_noRotation_native",
+                "mxfp4_K_fp16norm_native",
+                "fp4fp16_g32_K_optScale_uniformInt4V_native",
+                "fp4fp16_g32_K_constOpt_uniformInt4V_native",
+                "fp4fp16_g32_K_lmpb_uniformInt4V_native",
+                "fp4fp16_g32_K_lmpb_noNormfold_uniformInt4V_native",
+                "tq_lloyd_K_uniformInt4V_fakequant_native",
+                "fp4fp16_g32_K_lmpb_noNormfold_V_int4PerBlock_noRot_native",
+                "fp4fp16_g32_K_lmpb_noNormfold_V_int4PerChannel_native",
+                "fp4fp16_g32_K_lmpb_noNormfold_V_fp4ConstOpt_noRot_native",
+                "fp4fp16_g32_KV_tqLloyd_perToken_noRot_native",
+                "fp4fp16_g32_K_tqLloyd_rot_V_tqLloyd_noRot_native",
+                "fp4fp16_g32_K_tqLloyd_V_uniformInt4_native",
+                "fp4fp16_g32_K_amaxBitC_uniformInt4V_native",
+                "mxfp4K_rot_fold_native",
+                "mxfp4K_rot_fold_mxfp4V_native",
+                "mxfp4KV_rot_fold_native",
+                "fp4fp16_g32_K_constOpt_native",
+                "fp4fp16_g32_constOpt_native",
+                "fp4fp16_K_absmax6_V_optScale_native",
+                "fp4fp16_g32_optScale_fast_native",
+                "fp4fp16_g32_K_twoScale_native",
+                "fp4fp16_g32_twoScale_native",
+                "fp4fp16_g32_K_optScale_V_twoScale_native",
+                "fp4fp16_g32_nScale_native",
+                "fp4fp16_g32_K_optScale_V_nScale_native",
+                "fp4fp16_g32_lmpb_native",
+                "fp4fp16_g32_lmpb_noNormfold_native",
+                "fp4fp16_g32_lmpb_noNormfold_noVRotation_native",
+                "fp4fp16_g32_lmpb_noNormfold_noKRotation_noVRotation_native",
+                "fp4fp16_g32_K_lmpb_noNormfold_uniformInt4V_native",
+                "fp4fp16_g32_K_optScale_V_lmpb_native",
+                "fp4fp16_g64_nScale_native",
+                "int4_g32_constOpt_native",
+                "int4_g32_nScale_native",
+                "nvfp4_g16_constOpt_native",
+                "nvfp4_g16_optScale_native",
+                "rocfp4_g16_constOpt_native",
+                "rocfp4_g16_optScale_native",
+                "mxfp4K_rot_fold_aiter_native",
+                "mxfp4K_rot_fold_aiter_mxfp4V_aiter_native",
+                "mxfp4KV_rot_fold_aiter_native",
+                "mxfp4V_aiter_native",
+                "mxfp4_Kaiter_Vceil_native",
+                "mxfp4_Kceil_Vaiter_native",
+            )
+            else kv_cache_dtype
+        )
         self.impl = impl_cls(
             num_heads,
             head_size,
@@ -342,7 +414,7 @@ class Attention(nn.Module, AttentionLayerBase):
             num_kv_heads,
             alibi_slopes,
             sliding_window,
-            kv_cache_dtype,
+            impl_kv_cache_dtype,
             logits_soft_cap,
             attn_type,
             kv_sharing_target_layer_name,
@@ -380,7 +452,9 @@ class Attention(nn.Module, AttentionLayerBase):
         _init_kv_cache_quant(self, quant_config, prefix)
 
         # Initialize TurboQuant buffers (Pi, S, centroids) if tq cache dtype
-        if kv_cache_dtype.startswith("turboquant_"):
+        if kv_cache_dtype.startswith("turboquant_") or (
+            kv_cache_dtype == "lmpb_g32_packed"
+        ):
             self._init_turboquant_buffers(kv_cache_dtype, head_size, prefix)
 
         # for attn backends supporting query quantization
@@ -594,7 +668,9 @@ class Attention(nn.Module, AttentionLayerBase):
                 kv_quant_mode=quant_mode,
                 sliding_window=self.sliding_window,
             )
-        elif self.kv_cache_dtype.startswith("turboquant_"):
+        elif self.kv_cache_dtype.startswith("turboquant_") or (
+            self.kv_cache_dtype == "lmpb_g32_packed"
+        ):
             from vllm.model_executor.layers.quantization.turboquant.config import (
                 TurboQuantConfig,
             )
@@ -703,11 +779,803 @@ def unified_kv_cache_update(
     the data dependency between them to ensure torch.compile preserves ordering.
     """
     layer_name = _resolve_layer_name(layer_name)
-    _, attn_layer, kv_cache, layer_slot_mapping = get_attention_context(layer_name)
+    attn_metadata, attn_layer, kv_cache, layer_slot_mapping = (
+        get_attention_context(layer_name)
+    )
     if layer_slot_mapping is not None:
         assert hasattr(attn_layer.impl, "do_kv_cache_update"), (
             f"{attn_layer.impl.__class__.__name__} does not support kv cache update"
         )
+        # fp4fp16_g32_* fakequant hooks: snap K and/or V to the FP4 grid
+        # (per-32 group, FP16 per-block scale, Hadamard rotation, per-token
+        # L2 norm fold) before writing into the standard fp16/bf16 KV cache.
+        # Variants:
+        #   - fp4fp16_g32_native:                K and V both via full hook.
+        #   - fp4fp16_g32_K_native:              K via full hook, V untouched.
+        #   - fp4fp16_g32_K_noNormfold_native:   K with rotate but no normfold,
+        #                                        V untouched (ablation).
+        #   - fp4fp16_g32_K_noRotation_native:   K with normfold but no rotate,
+        #                                        V untouched (ablation).
+        #   - fp4fp16g32K_mxfp4V_native:         K via full hook, V via MXFP4
+        #                                        hook (no rotation).
+        #   - fp4fp16_g32_K_optScale_native:     K via full hook with per-group
+        #                                        MSE-optimal scale (line search
+        #                                        instead of absmax/6).
+        #   - fp4fp16_g32_optScale_native:       K and V both via full hook
+        #                                        with MSE-optimal scale.
+        #   - fp4fp16_g32_K_NC_native:           K via full hook with post-quant
+        #                                        norm correction (force
+        #                                        ||K_recon|| = ||K_orig||).
+        #   - fp4fp16_g32_optScale_noRotation_native: K and V both, fold +
+        #                                        optScale, NO rotation. Tests
+        #                                        rotation's marginal contribution
+        #                                        when scale is already optimal.
+        _fp_dtype = attn_layer.kv_cache_dtype
+        if _fp_dtype in (
+            "fp4fp16_g32_native",
+            "fp4fp16_g32_K_native",
+            "fp4fp16_g32_K_noNormfold_native",
+            "fp4fp16_g32_K_noRotation_native",
+            "fp4fp16g32K_mxfp4V_native",
+            "fp4fp16_g32_K_optScale_native",
+            "fp4fp16_g32_optScale_native",
+            "fp4fp16_g32_K_NC_native",
+            "fp4fp16_g32_optScale_noRotation_native",
+            "fp4fp16_g32_K_constOpt_native",
+            "fp4fp16_g32_constOpt_native",
+            "fp4fp16_K_absmax6_V_optScale_native",
+            "fp4fp16_g32_optScale_fast_native",
+            "fp4fp16_g32_K_twoScale_native",
+            "fp4fp16_g32_twoScale_native",
+            "fp4fp16_g32_K_optScale_V_twoScale_native",
+            "fp4fp16_g32_nScale_native",
+            "fp4fp16_g32_K_optScale_V_nScale_native",
+            "fp4fp16_g32_lmpb_native",
+            "fp4fp16_g32_K_optScale_V_lmpb_native",
+            "fp4fp16_g64_nScale_native",
+        ):
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            # Group size dispatch: g64 uses 64, all others use 32.
+            _kv_group_size = 64 if _fp_dtype == "fp4fp16_g64_nScale_native" else 32
+            # K-side toggles: ablation variants flip rotate / do_normfold.
+            _k_rotate = _fp_dtype not in (
+                "fp4fp16_g32_K_noRotation_native",
+                "fp4fp16_g32_optScale_noRotation_native",
+                "fp4fp16_g32_lmpb_noNormfold_noKRotation_noVRotation_native",
+            )
+            _k_do_normfold = _fp_dtype not in (
+                "fp4fp16_g32_K_noNormfold_native",
+                "fp4fp16_g32_lmpb_noNormfold_native",
+                "fp4fp16_g32_lmpb_noNormfold_noVRotation_native",
+                "fp4fp16_g32_lmpb_noNormfold_noKRotation_noVRotation_native",
+            )
+            # Quality-experiment toggles (orthogonal to ablations above).
+            _k_opt_scale = _fp_dtype in (
+                "fp4fp16_g32_K_optScale_native",
+                "fp4fp16_g32_optScale_native",
+                "fp4fp16_g32_optScale_noRotation_native",
+                "fp4fp16_g32_K_optScale_V_twoScale_native",
+                "fp4fp16_g32_K_optScale_V_nScale_native",
+                "fp4fp16_g32_K_optScale_V_lmpb_native",
+            )
+            _k_const_opt = _fp_dtype in (
+                "fp4fp16_g32_K_constOpt_native",
+                "fp4fp16_g32_constOpt_native",
+            )
+            # Speedup variants:
+            #   J1 (fp4fp16_K_absmax6_V_optScale_native): K uses absmax/6, V uses
+            #     full 7-candidate line search. K-side optScale was a wash
+            #     empirically (E1≈B1), so this skips it for half-cost line search.
+            #   J2 (fp4fp16_g32_optScale_fast_native): K+V both with 3-candidate
+            #     line search instead of 7. ~57% less per-call compute.
+            _k_opt_scale_fast = _fp_dtype == "fp4fp16_g32_optScale_fast_native"
+            _k_nc = _fp_dtype == "fp4fp16_g32_K_NC_native"
+            # Two-scale (bit-toggled inner/outer) variant — K side.
+            _k_two_scale = _fp_dtype in (
+                "fp4fp16_g32_K_twoScale_native",
+                "fp4fp16_g32_twoScale_native",
+            )
+            # 8-scale (per-magnitude const) variant — K side.
+            _k_n_scale = _fp_dtype in (
+                "fp4fp16_g32_nScale_native",
+                "fp4fp16_g64_nScale_native",
+            )
+            # LMpb (16-centroid unconstrained Lloyd, per-block absmax) — K side.
+            _k_lmpb = _fp_dtype in (
+                "fp4fp16_g32_lmpb_native",
+                "fp4fp16_g32_lmpb_noNormfold_native",
+                "fp4fp16_g32_lmpb_noNormfold_noVRotation_native",
+                "fp4fp16_g32_lmpb_noNormfold_noKRotation_noVRotation_native",
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=_kv_group_size,
+                    rotate=_k_rotate,
+                    do_normfold=_k_do_normfold,
+                    use_optimal_scale=_k_opt_scale,
+                    do_norm_correction=_k_nc,
+                    use_constant_optimal_c=_k_const_opt,
+                    use_optimal_scale_fast=_k_opt_scale_fast,
+                    use_optimal_two_scale=_k_two_scale,
+                    use_n_scale_const=_k_n_scale,
+                    use_lmpb_const=_k_lmpb,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if (
+                _fp_dtype in (
+                    "fp4fp16_g32_native",
+                    "fp4fp16_g32_optScale_native",
+                    "fp4fp16_g32_optScale_noRotation_native",
+                    "fp4fp16_g32_constOpt_native",
+                    "fp4fp16_K_absmax6_V_optScale_native",
+                    "fp4fp16_g32_optScale_fast_native",
+                    "fp4fp16_g32_twoScale_native",
+                    "fp4fp16_g32_K_optScale_V_twoScale_native",
+                    "fp4fp16_g32_nScale_native",
+                    "fp4fp16_g32_K_optScale_V_nScale_native",
+                    "fp4fp16_g32_lmpb_native",
+                    "fp4fp16_g32_lmpb_noNormfold_native",
+                    "fp4fp16_g32_lmpb_noNormfold_noVRotation_native",
+                    "fp4fp16_g32_lmpb_noNormfold_noKRotation_noVRotation_native",
+                    "fp4fp16_g32_K_optScale_V_lmpb_native",
+                    "fp4fp16_g64_nScale_native",
+                )
+                and value is not None
+            ):
+                _v_rotate = _fp_dtype not in (
+                    "fp4fp16_g32_optScale_noRotation_native",
+                    "fp4fp16_g32_lmpb_noNormfold_noVRotation_native",
+                    "fp4fp16_g32_lmpb_noNormfold_noKRotation_noVRotation_native",
+                )
+                _v_opt_scale = _fp_dtype in (
+                    "fp4fp16_g32_optScale_native",
+                    "fp4fp16_g32_optScale_noRotation_native",
+                    "fp4fp16_K_absmax6_V_optScale_native",
+                )
+                _v_const_opt = _fp_dtype == "fp4fp16_g32_constOpt_native"
+                _v_opt_scale_fast = _fp_dtype == "fp4fp16_g32_optScale_fast_native"
+                _v_two_scale = _fp_dtype in (
+                    "fp4fp16_g32_twoScale_native",
+                    "fp4fp16_g32_K_optScale_V_twoScale_native",
+                )
+                _v_n_scale = _fp_dtype in (
+                    "fp4fp16_g32_nScale_native",
+                    "fp4fp16_g32_K_optScale_V_nScale_native",
+                    "fp4fp16_g64_nScale_native",
+                )
+                _v_lmpb = _fp_dtype in (
+                    "fp4fp16_g32_lmpb_native",
+                    "fp4fp16_g32_lmpb_noNormfold_native",
+                    "fp4fp16_g32_lmpb_noNormfold_noVRotation_native",
+                    "fp4fp16_g32_lmpb_noNormfold_noKRotation_noVRotation_native",
+                    "fp4fp16_g32_K_optScale_V_lmpb_native",
+                )
+                value = fp4_fp16_perblock_quantize_dequant(
+                    value,
+                    group_size=_kv_group_size,
+                    rotate=_v_rotate,
+                    use_optimal_scale=_v_opt_scale,
+                    use_constant_optimal_c=_v_const_opt,
+                    use_optimal_scale_fast=_v_opt_scale_fast,
+                    use_optimal_two_scale=_v_two_scale,
+                    use_n_scale_const=_v_n_scale,
+                    use_lmpb_const=_v_lmpb,
+                    layer_tag=f"{layer_name}/V",
+                )
+            elif _fp_dtype == "fp4fp16g32K_mxfp4V_native" and value is not None:
+                from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                    mxfp4_quantize_dequant,
+                )
+                value = mxfp4_quantize_dequant(value, group_size=32)
+            # K-only variants: V passes through unchanged.
+        # INT4 (uniform 15-level) per-block fakequant K+V variants. Same
+        # rot+fold pipeline as the FP4 variants but with INT4 codepoints.
+        # Tests whether the FP4 nScale GPQA win comes from per-magnitude
+        # flexibility or from the FP4→INT4 codebook switch (or both).
+        #   int4_g32_constOpt_native: K+V both INT4 + single-c (c=0.13604
+        #     synthetic-fitted, slightly below natural 1/7).
+        #   int4_g32_nScale_native:   K+V both INT4 + 7 per-magnitude const.
+        if _fp_dtype in (
+            "int4_g32_constOpt_native",
+            "int4_g32_nScale_native",
+        ):
+            from vllm.model_executor.layers.quantization.turboquant.int4_perblock_fakequant import (  # noqa: E501
+                int4_perblock_quantize_dequant,
+            )
+            _int4_const_opt = _fp_dtype == "int4_g32_constOpt_native"
+            _int4_n_scale = _fp_dtype == "int4_g32_nScale_native"
+            if key is not None:
+                key = int4_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=True,
+                    use_constant_optimal_c=_int4_const_opt,
+                    use_n_scale_const=_int4_n_scale,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = int4_perblock_quantize_dequant(
+                    value,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=True,
+                    use_constant_optimal_c=_int4_const_opt,
+                    use_n_scale_const=_int4_n_scale,
+                    layer_tag=f"{layer_name}/V",
+                )
+        # NVFP4 (g=16, FP4 E2M1 codebook + per-block E4M3 scale) K+V fakequant.
+        # Same rot+fold pipeline as FP4 variants but with group_size=16 and
+        # E4M3 (3-bit mantissa, signed FP8) per-block scale instead of FP16.
+        # No FP32 per-tensor scale (no-op for post-fold range in [-1, 1]).
+        #   nvfp4_g16_constOpt_native: K+V NVFP4, single-c=0.165 per-block.
+        #   nvfp4_g16_optScale_native: K+V NVFP4, 7-candidate line search.
+        if _fp_dtype in (
+            "nvfp4_g16_constOpt_native",
+            "nvfp4_g16_optScale_native",
+        ):
+            from vllm.model_executor.layers.quantization.turboquant.nvfp4_perblock_fakequant import (  # noqa: E501
+                nvfp4_perblock_quantize_dequant,
+            )
+            _nvfp4_const_opt = _fp_dtype == "nvfp4_g16_constOpt_native"
+            _nvfp4_opt_scale = _fp_dtype == "nvfp4_g16_optScale_native"
+            if key is not None:
+                key = nvfp4_perblock_quantize_dequant(
+                    key,
+                    group_size=16,
+                    rotate=True,
+                    do_normfold=True,
+                    use_constant_optimal_c=_nvfp4_const_opt,
+                    use_optimal_scale=_nvfp4_opt_scale,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = nvfp4_perblock_quantize_dequant(
+                    value,
+                    group_size=16,
+                    rotate=True,
+                    do_normfold=True,
+                    use_constant_optimal_c=_nvfp4_const_opt,
+                    use_optimal_scale=_nvfp4_opt_scale,
+                    layer_tag=f"{layer_name}/V",
+                )
+        # rocFP4 (g=16, FP4 E2M1 codebook + per-block UE5M3 scale) K+V fakequant.
+        # Same rot+fold + line-search/constOpt structure as NVFP4 above; only
+        # difference is scale is unsigned FP8 (UE5M3, 5e+3m, bias 15) instead
+        # of signed E4M3. Both have 3 mantissa bits — practical diff is range.
+        #   rocfp4_g16_constOpt_native: K+V rocFP4, single-c=0.165 per-block.
+        #   rocfp4_g16_optScale_native: K+V rocFP4, 7-candidate line search.
+        if _fp_dtype in (
+            "rocfp4_g16_constOpt_native",
+            "rocfp4_g16_optScale_native",
+        ):
+            from vllm.model_executor.layers.quantization.turboquant.rocfp4_perblock_fakequant import (  # noqa: E501
+                rocfp4_perblock_quantize_dequant,
+            )
+            _rocfp4_const_opt = _fp_dtype == "rocfp4_g16_constOpt_native"
+            _rocfp4_opt_scale = _fp_dtype == "rocfp4_g16_optScale_native"
+            if key is not None:
+                key = rocfp4_perblock_quantize_dequant(
+                    key,
+                    group_size=16,
+                    rotate=True,
+                    do_normfold=True,
+                    use_constant_optimal_c=_rocfp4_const_opt,
+                    use_optimal_scale=_rocfp4_opt_scale,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = rocfp4_perblock_quantize_dequant(
+                    value,
+                    group_size=16,
+                    rotate=True,
+                    do_normfold=True,
+                    use_constant_optimal_c=_rocfp4_const_opt,
+                    use_optimal_scale=_rocfp4_opt_scale,
+                    layer_tag=f"{layer_name}/V",
+                )
+        # MXFP4 K-only fakequant: snap K to OCP MXFP4 grid (per-32 group,
+        # UE8M0 scale, FP4 E2M1 levels). No rotation, no normfold. V passes
+        # through unchanged.
+        if _fp_dtype == "mxfp4_k_native" and key is not None:
+            from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                mxfp4_quantize_dequant,
+            )
+            key = mxfp4_quantize_dequant(key, group_size=32)
+        # MXFP4 K + FP16 per-token norm hybrid (Part 3 prediction at -0.20
+        # ENOB): same MXFP4 codebook + UE8M0 per-block scale, but additionally
+        # fold a per-token FP16 L2 norm to capture magnitude info that UE8M0
+        # cannot. V untouched.
+        if _fp_dtype == "mxfp4_K_fp16norm_native" and key is not None:
+            from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                mxfp4_quantize_dequant,
+            )
+            key = mxfp4_quantize_dequant(key, group_size=32, do_normfold=True)
+        # Test G — F3: K=FP4+FP16+rot+fold+optScale, V=uniform-int4 (TQ V).
+        # Same K as the best FP4 candidate (fp4fp16_g32_optScale_native), but
+        # V uses TQ-t4nc's exact V scheme (per-token uniform int4, no rot, no
+        # codebook). Tests whether the elaborate full-FP4+FP16 V pipeline in
+        # the K+V optScale variant is worth its complexity.
+        if (
+            _fp_dtype == "fp4fp16_g32_K_optScale_uniformInt4V_native"
+        ):
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.int4_fakequant import (  # noqa: E501
+                int4_per_token_quantize_dequant,
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=True,
+                    use_optimal_scale=True,
+                )
+            if value is not None:
+                value = int4_per_token_quantize_dequant(value)
+        # Apples-to-apples LMpb K vs TQ-Lloyd K isolation: K=FP4+rot+fold with
+        # 16-centroid sign-symmetric LMpb (Lloyd-Max with per-block absmax),
+        # V=TQ uniform-int4 (per-token min/max, no rot, no codebook — exactly
+        # what production V does). Pairs with `fp4fp16_g32_lmpb_native` (which
+        # also LMpb-quantizes V) to decompose: how much of the LMpb win comes
+        # from the K-side switch alone vs the V-side rewrite.
+        if _fp_dtype == "fp4fp16_g32_K_lmpb_uniformInt4V_native":
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.int4_fakequant import (  # noqa: E501
+                int4_per_token_quantize_dequant,
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=True,
+                    use_lmpb_const=True,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = int4_per_token_quantize_dequant(value)
+        # Production-mirror in fakequant form: K = TQ-Lloyd (rotation +
+        # per-token L2 normfold + 16 fixed Lloyd centroids fit for N(0, 1/d)),
+        # V = uniform-int4 per-token min/max. Matches `turboquant_4bit_nc`'s
+        # production algorithm exactly.
+        #
+        # When env var TQ_FAKEQUANT_SKIP_DECODE=1, the fakequant call is BYPASSED
+        # for pure-decode steps (max_query_len == 1). Used for the prefill-vs-
+        # decode error-decomposition experiment: how much error comes from
+        # quantizing each new decode token vs from the prompt prefill alone.
+        if _fp_dtype == "fp4fp16_g32_K_tqLloyd_V_uniformInt4_native":
+            from vllm.model_executor.layers.quantization.turboquant.tq_lloyd_perToken_fakequant import (  # noqa: E501
+                tq_lloyd_perToken_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.int4_fakequant import (  # noqa: E501
+                int4_per_token_quantize_dequant,
+            )
+            _skip_decode = os.environ.get("TQ_FAKEQUANT_SKIP_DECODE") == "1"
+            _is_pure_decode = False
+            if _skip_decode and attn_metadata is not None:
+                _max_q = getattr(attn_metadata, "max_query_len", None)
+                if _max_q is not None:
+                    _is_pure_decode = _max_q == 1
+                else:
+                    # Fallback: shape heuristic. Pure decode batches are small
+                    # (one new token per running request); prefill is much larger.
+                    _is_pure_decode = key.shape[0] <= 256
+            if not (_skip_decode and _is_pure_decode):
+                if key is not None:
+                    key = tq_lloyd_perToken_quantize_dequant(
+                        key,
+                        rotate=True,
+                        do_normfold=True,
+                        layer_tag=f"{layer_name}/K",
+                    )
+                if value is not None:
+                    value = int4_per_token_quantize_dequant(value)
+        # K = production TQ-Lloyd (rotation kept), V = TQ-Lloyd LUT but with
+        # rotation DISABLED on V. Isolates: "upgrade V codebook from uniform-int4
+        # to the K-side Lloyd LUT, keep K production-unchanged, V un-rotated."
+        # Tells us how much the V codebook switch alone is worth (independent of
+        # any K-side change).
+        if _fp_dtype == "fp4fp16_g32_K_tqLloyd_rot_V_tqLloyd_noRot_native":
+            from vllm.model_executor.layers.quantization.turboquant.tq_lloyd_perToken_fakequant import (  # noqa: E501
+                tq_lloyd_perToken_quantize_dequant,
+            )
+            if key is not None:
+                key = tq_lloyd_perToken_quantize_dequant(
+                    key,
+                    rotate=True,
+                    do_normfold=True,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = tq_lloyd_perToken_quantize_dequant(
+                    value,
+                    rotate=False,
+                    do_normfold=True,
+                    layer_tag=f"{layer_name}/V",
+                )
+        # K+V both use production-style TQ-Lloyd algorithm: per-token L2 normfold +
+        # 16 fixed Lloyd centroids fit on N(0, 1/d). Hadamard rotation DISABLED
+        # on both sides. This is "the original Lloyd LUT for both K and V, but
+        # without rotation on each" — the production K kernel, mirrored to V,
+        # with rotation off. Tests whether the production algorithm itself works
+        # without rotation (vs. our LMpb winner at 0.6673 which uses per-block
+        # absmax instead of per-token L2 norm).
+        if _fp_dtype == "fp4fp16_g32_KV_tqLloyd_perToken_noRot_native":
+            from vllm.model_executor.layers.quantization.turboquant.tq_lloyd_perToken_fakequant import (  # noqa: E501
+                tq_lloyd_perToken_quantize_dequant,
+            )
+            if key is not None:
+                key = tq_lloyd_perToken_quantize_dequant(
+                    key,
+                    rotate=False,
+                    do_normfold=True,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = tq_lloyd_perToken_quantize_dequant(
+                    value,
+                    rotate=False,
+                    do_normfold=True,
+                    layer_tag=f"{layer_name}/V",
+                )
+        # K=LMpb-noNormfold + V=FP4 (E2M1 codepoints {0, ±0.5, ±1, ±1.5, ±2, ±3,
+        # ±4, ±6}) + per-block absmax × constOpt c, no rotation, no normfold.
+        # Tests whether FP4 native codepoints (vs Lloyd-fitted 8 magnitudes,
+        # vs uniform 15-level) are good enough on V. FP4 codebook decoding is
+        # bit-math-only (no LUT), so this is potentially the leanest "real-
+        # codebook" V kernel.
+        if _fp_dtype == "fp4fp16_g32_K_lmpb_noNormfold_V_fp4ConstOpt_noRot_native":
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=False,
+                    use_lmpb_const=True,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = fp4_fp16_perblock_quantize_dequant(
+                    value,
+                    group_size=32,
+                    rotate=False,
+                    do_normfold=False,
+                    use_constant_optimal_c=True,
+                    layer_tag=f"{layer_name}/V",
+                )
+        # K=LMpb-noNormfold + V=INT4 uniform 15-level with PER-CHANNEL scale
+        # (absmax per head_dim coordinate, computed across all tokens in the
+        # current input tensor). NOTE: per-channel scale is well-defined for
+        # prefill (many tokens) but degenerates to identity during decode
+        # (single token). This variant is an UPPER BOUND on per-channel V
+        # quality, not a production-realistic kernel — production would use
+        # calibrated or running per-channel scales. See V distribution
+        # analysis: channel std spread is 1.2-2x → per-channel could give
+        # ~0.5-1 effective bit of precision in low-variance channels.
+        if _fp_dtype == "fp4fp16_g32_K_lmpb_noNormfold_V_int4PerChannel_native":
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.int4_fakequant import (  # noqa: E501
+                int4_per_channel_quantize_dequant,
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=False,
+                    use_lmpb_const=True,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = int4_per_channel_quantize_dequant(value)
+        # Lean V kernel test: K=LMpb-noNormfold (the K winner), V=INT4 uniform
+        # 15-level + per-block absmax × constOpt-c (NO Lloyd codebook on V,
+        # NO V rotation, NO V normfold). Tests whether the V-side Lloyd LUT
+        # is needed at all once we already have per-block absmax adaptation.
+        # If this matches K+V LMpb-noNormfold-noVRotation (0.6736) within
+        # noise, the V kernel needs ZERO codebook table (just decode 4-bit
+        # signed int + multiply by absmax × c).
+        if _fp_dtype == "fp4fp16_g32_K_lmpb_noNormfold_V_int4PerBlock_noRot_native":
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.int4_perblock_fakequant import (  # noqa: E501
+                int4_perblock_quantize_dequant,
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=False,
+                    use_lmpb_const=True,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = int4_perblock_quantize_dequant(
+                    value,
+                    group_size=32,
+                    rotate=False,
+                    do_normfold=False,
+                    use_constant_optimal_c=True,
+                    layer_tag=f"{layer_name}/V",
+                )
+        # Same as above, but K skips the per-token L2 normfold. Tests whether
+        # per-block absmax adaptation is sufficient on its own (i.e., the
+        # per-token normfold + per-block absmax stack is redundant on whitened
+        # data; see analysis of K-LMpb regression vs TQ-t4nc).
+        if _fp_dtype == "fp4fp16_g32_K_lmpb_noNormfold_uniformInt4V_native":
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.int4_fakequant import (  # noqa: E501
+                int4_per_token_quantize_dequant,
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=False,
+                    use_lmpb_const=True,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = int4_per_token_quantize_dequant(value)
+        # Production-style TQ-Lloyd K + uniformInt4 V via fakequant (no kernel).
+        # Mirrors the production turboquant_4bit_nc algorithm exactly:
+        #   K = Hadamard rotation + per-token L2 normfold + 16 fixed Lloyd-Max
+        #       centroids fit for N(0, 1/d) (production codebook).
+        #   V = uniform-int4 per-token min/max (production V).
+        # Honors TQ_LEARNED_K_R_PATH + TQ_LEARNED_K_R_LAYERS env vars: layers
+        # in the learned-R set use the loaded R instead of Sylvester Hadamard.
+        # Use this dispatch (instead of `turboquant_4bit_nc`) when you need
+        # to evaluate learned-R or other algorithm variants without going
+        # through the production Triton kernel.
+        if _fp_dtype == "tq_lloyd_K_uniformInt4V_fakequant_native":
+            from vllm.model_executor.layers.quantization.turboquant.tq_lloyd_perToken_fakequant import (  # noqa: E501
+                tq_lloyd_perToken_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.int4_fakequant import (  # noqa: E501
+                int4_per_token_quantize_dequant,
+            )
+            if key is not None:
+                key = tq_lloyd_perToken_quantize_dequant(
+                    key,
+                    rotate=True,
+                    do_normfold=True,
+                    layer_tag=f"{layer_name}/K",
+                )
+            if value is not None:
+                value = int4_per_token_quantize_dequant(value)
+        # Production-handoff candidate: K=FP4+FP16+rot+fold with global constant
+        # c (default 0.156, set FP4FP16_CONSTANT_C=0.165 for the empirical mode),
+        # V=TQ uniform-int4 (the V kernel that ships today). Drops the runtime
+        # line search since constOptC165 ~ E2 within noise (followup §"2a-bonus").
+        # Predicts within noise of G1 (= 0.5265 with line search).
+        if _fp_dtype == "fp4fp16_g32_K_constOpt_uniformInt4V_native":
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.int4_fakequant import (  # noqa: E501
+                int4_per_token_quantize_dequant,
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=True,
+                    use_constant_optimal_c=True,
+                )
+            if value is not None:
+                value = int4_per_token_quantize_dequant(value)
+        # Amax-bit-conditioned 2-c heuristic for K, V=TQ uniform-int4. Picks
+        # c from {c_low (0.165), c_high (0.156)} per group based on whether
+        # absmax is in the lower or upper half of its octave (bit 22 of float).
+        # Tests if the per-token c-adaptation that line search captures can
+        # be approximated by a single bit-test on absmax — at zero LUT
+        # overhead and zero line-search overhead.
+        if _fp_dtype == "fp4fp16_g32_K_amaxBitC_uniformInt4V_native":
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.int4_fakequant import (  # noqa: E501
+                int4_per_token_quantize_dequant,
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=True,
+                    use_amax_bit_c=True,
+                )
+            if value is not None:
+                value = int4_per_token_quantize_dequant(value)
+        # Test G/H/L — MXFP4 codebook + UE8M0 scale + Hadamard rotation +
+        # L2 fold variants. K always goes through this. V varies:
+        #   mxfp4K_rot_fold_native:        V = bf16 (passthrough)
+        #   mxfp4K_rot_fold_mxfp4V_native: V = MXFP4 plain (no rot, no fold)
+        #   mxfp4KV_rot_fold_native:       V = MXFP4 + rot + fold (full machinery)
+        #   mxfp4K_rot_fold_aiter_native:  K-side ceil(log2(amax/6)) replaced by
+        #     the aiter Triton kernel's native UE8M0 rule (round amax to
+        #     1-mantissa-bit, scale = 2^(floor(log2(rounded))-2)). V = bf16.
+        #   mxfp4K_rot_fold_aiter_mxfp4V_aiter_native: production-honest H1.
+        #     Same as mxfp4K_rot_fold_mxfp4V_native but BOTH K and V use the
+        #     aiter scale rule (production kernel applies the same rule on V).
+        #   mxfp4KV_rot_fold_aiter_native: production-honest A3-with-aiter rule
+        #     (a.k.a. H2-with-aiter). K AND V both use rot + fold + aiter rule.
+        if _fp_dtype in (
+            "mxfp4K_rot_fold_native",
+            "mxfp4K_rot_fold_mxfp4V_native",
+            "mxfp4KV_rot_fold_native",
+            "mxfp4K_rot_fold_aiter_native",
+            "mxfp4K_rot_fold_aiter_mxfp4V_aiter_native",
+            "mxfp4KV_rot_fold_aiter_native",
+        ):
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+                _hadamard_matrix,
+            )
+            use_aiter_K = _fp_dtype in (
+                "mxfp4K_rot_fold_aiter_native",
+                "mxfp4K_rot_fold_aiter_mxfp4V_aiter_native",
+                "mxfp4KV_rot_fold_aiter_native",
+            )
+            # K-V clip-correlation diagnostic (env-gated). Mirror the K-side
+            # rot+fold here just to get the post-pre-step tensor for the
+            # diagnostic; the actual fakequant call below does its own
+            # rot+fold on the original `key`.
+            if (_fp_dtype == "mxfp4K_rot_fold_aiter_mxfp4V_aiter_native"
+                    and os.environ.get("FP4_LOG_KV_CLIP") == "1"
+                    and key is not None and value is not None):
+                from vllm.model_executor.layers.quantization.turboquant.aiter_clip_diagnostic import (  # noqa: E501
+                    maybe_log_kv_clip_pair,
+                )
+                D = key.shape[-1]
+                H_diag = _hadamard_matrix(D, key.device, torch.float32)
+                k_diag = key.float() @ H_diag.T
+                k_norm = k_diag.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+                k_diag = k_diag / k_norm
+                maybe_log_kv_clip_pair(k_diag, value.float(), layer_name)
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=True,
+                    use_ue8m0_scale=not use_aiter_K,
+                    use_aiter_scale=use_aiter_K,
+                )
+            if value is not None:
+                if _fp_dtype == "mxfp4K_rot_fold_mxfp4V_native":
+                    from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                        mxfp4_quantize_dequant,
+                    )
+                    value = mxfp4_quantize_dequant(value, group_size=32)
+                elif _fp_dtype == "mxfp4K_rot_fold_aiter_mxfp4V_aiter_native":
+                    # H1 with aiter scale on V too. V is plain MXFP4 (no rot,
+                    # no fold) but uses the kernel's native scale rule.
+                    from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                        mxfp4_quantize_dequant,
+                    )
+                    value = mxfp4_quantize_dequant(
+                        value, group_size=32, use_aiter_scale=True
+                    )
+                elif _fp_dtype == "mxfp4KV_rot_fold_native":
+                    value = fp4_fp16_perblock_quantize_dequant(
+                        value,
+                        group_size=32,
+                        rotate=True,
+                        do_normfold=True,
+                        use_ue8m0_scale=True,
+                    )
+                elif _fp_dtype == "mxfp4KV_rot_fold_aiter_native":
+                    value = fp4_fp16_perblock_quantize_dequant(
+                        value,
+                        group_size=32,
+                        rotate=True,
+                        do_normfold=True,
+                        use_aiter_scale=True,
+                    )
+                # else mxfp4K_rot_fold_native / mxfp4K_rot_fold_aiter_native:
+                # V passes through unchanged.
+        # MXFP4 V-only fakequant (P1.A): K passes through unchanged, V is
+        # snapped to OCP MXFP4 grid (per-32 group). No rotation, no fold.
+        if _fp_dtype == "mxfp4_v_native" and value is not None:
+            from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                mxfp4_quantize_dequant,
+            )
+            value = mxfp4_quantize_dequant(value, group_size=32)
+        # L4: V-only with the aiter kernel's scale rule (no rot, no fold).
+        # Diagnostic for the V-side aiter penalty seen in L2/L3.
+        if _fp_dtype == "mxfp4V_aiter_native" and value is not None:
+            from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                mxfp4_quantize_dequant,
+            )
+            value = mxfp4_quantize_dequant(
+                value, group_size=32, use_aiter_scale=True
+            )
+        # L5/L6: 2x2 corner cases of {K-aiter, K-ceil} x {V-aiter, V-ceil}
+        # to decompose the K-V interaction. K always gets rot+fold; V is plain.
+        if _fp_dtype in ("mxfp4_Kaiter_Vceil_native", "mxfp4_Kceil_Vaiter_native"):
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                mxfp4_quantize_dequant,
+            )
+            k_aiter = _fp_dtype == "mxfp4_Kaiter_Vceil_native"
+            v_aiter = _fp_dtype == "mxfp4_Kceil_Vaiter_native"
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key,
+                    group_size=32,
+                    rotate=True,
+                    do_normfold=True,
+                    use_ue8m0_scale=not k_aiter,
+                    use_aiter_scale=k_aiter,
+                )
+            if value is not None:
+                value = mxfp4_quantize_dequant(
+                    value, group_size=32, use_aiter_scale=v_aiter
+                )
+        # V-sweep combined presets (P2.B-F): K = fp4fp16 g=32 with normfold
+        # but no rotation (the K-only winner). V varies per name. V hooks
+        # apply NO rotation and NO per-token L2 normfold — pure per-group
+        # quant on raw V (matches production V semantics).
+        if _fp_dtype in (
+            "fp4fp16K_noRot_uniformInt4V_native",
+            "fp4fp16K_noRot_mxfp4V_native",
+            "fp4fp16K_noRot_mxfp4Vg64_native",
+            "fp4fp16K_noRot_fp4fp16Vg32_native",
+            "fp4fp16K_noRot_fp4fp16Vg64_native",
+        ):
+            from vllm.model_executor.layers.quantization.turboquant.fp4_fp16_perblock_fakequant import (  # noqa: E501
+                fp4_fp16_perblock_quantize_dequant,
+            )
+            if key is not None:
+                key = fp4_fp16_perblock_quantize_dequant(
+                    key, group_size=32, rotate=False, do_normfold=True
+                )
+            if value is not None:
+                if _fp_dtype == "fp4fp16K_noRot_uniformInt4V_native":
+                    from vllm.model_executor.layers.quantization.turboquant.int4_fakequant import (  # noqa: E501
+                        int4_per_token_quantize_dequant,
+                    )
+                    value = int4_per_token_quantize_dequant(value)
+                elif _fp_dtype == "fp4fp16K_noRot_mxfp4V_native":
+                    from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                        mxfp4_quantize_dequant,
+                    )
+                    value = mxfp4_quantize_dequant(value, group_size=32)
+                elif _fp_dtype == "fp4fp16K_noRot_mxfp4Vg64_native":
+                    from vllm.model_executor.layers.quantization.turboquant.mxfp4_fakequant import (  # noqa: E501
+                        mxfp4_quantize_dequant,
+                    )
+                    value = mxfp4_quantize_dequant(value, group_size=64)
+                elif _fp_dtype == "fp4fp16K_noRot_fp4fp16Vg32_native":
+                    value = fp4_fp16_perblock_quantize_dequant(
+                        value, group_size=32, rotate=False, do_normfold=False
+                    )
+                elif _fp_dtype == "fp4fp16K_noRot_fp4fp16Vg64_native":
+                    value = fp4_fp16_perblock_quantize_dequant(
+                        value, group_size=64, rotate=False, do_normfold=False
+                    )
         attn_layer.impl.do_kv_cache_update(
             attn_layer,
             key,

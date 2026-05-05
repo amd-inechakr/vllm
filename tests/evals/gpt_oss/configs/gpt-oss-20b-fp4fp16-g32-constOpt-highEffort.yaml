@@ -1,0 +1,12 @@
+# High-reasoning-effort variant of FP4+FP16 per-block scale with constOpt
+# c=0.156 (single global constant, no line search). Production-handoff
+# candidate from FP4_KV_QUANT_GPQA.md.
+#
+# Low-effort references: constOptC165 n=2 mean = 0.5028; seed 1 = 0.5227,
+# seed 2 = 0.4830. Wide variance at low effort; high effort to tighten.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "high"
+eval_timeout_seconds: 36000  # 10h; high-effort GPQA exceeds the 30-min default
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_constOpt_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 4 --gpu-memory-utilization 0.4"

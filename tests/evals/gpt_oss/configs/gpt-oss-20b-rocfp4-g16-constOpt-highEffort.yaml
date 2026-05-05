@@ -1,0 +1,12 @@
+# High-reasoning-effort variant of rocFP4 g=16 K+V with single-c=0.165.
+# Per-block UE5M3 (unsigned FP8) scale, group_size=16, FP4 E2M1 codepoints,
+# rotate=True, do_normfold=True. AMD on-chip FP4 storage format.
+#
+# Low-effort reference: untested at low effort in this branch; closest
+# neighbors are NVFP4 g=16 constOpt and FP4 g=32 constOptC165.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "high"
+eval_timeout_seconds: 36000  # 10h; high-effort GPQA exceeds the 30-min default
+enforce_eager: false
+server_args: "--kv-cache-dtype rocfp4_g16_constOpt_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 4 --gpu-memory-utilization 0.2"

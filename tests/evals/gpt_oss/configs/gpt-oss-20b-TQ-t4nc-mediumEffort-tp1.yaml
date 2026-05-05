@@ -1,0 +1,9 @@
+# Production TQ-t4nc baseline at medium effort, TP=1 (single GPU). Matches
+# the TP setup of the TQ-t4nc-learnedR-mediumEffort run for clean apples-to-
+# apples comparison (TP=1 vs TP=2 can have small numerical differences in
+# accuracy from reduction order).
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+server_args: "--kv-cache-dtype turboquant_4bit_nc --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 1 --gpu-memory-utilization 0.5"

@@ -1,0 +1,28 @@
+# Mixed K-line-search + V-two-scale-line-search variant. Isolates V's
+# off-diagonal preference (histogram showed K is 95.8% single-scale-modal
+# while V is 71.9% off-diagonal-modal at (c_in=0.150, c_out=0.165)).
+#
+# K side: existing 7-candidate single-c line search ({0.130, 0.140, 0.150,
+#         0.156, 0.165, 0.175, 0.185}). Same as E2 (fp4fp16_g32_optScale_native).
+# V side: 9-pair (c_in, c_out) two-scale line search from {0.150, 0.165,
+#         0.185}^2. Per-block picks the pair minimizing within-group MSE;
+#         dequant uses the bit-toggle on FP4 exp_msb.
+#
+# Storage: K = 1 FP16 scale per group (line-searched single c); V = 2 FP16
+# scales per group (line-searched (c_in, c_out)). Total +0.19 KiB/tok over
+# E2 (which has 1 FP16 per V-group).
+#
+# Reference rows from prior runs (RESULTS.json + FP4_TWO_SCALE_2026-04-29.md):
+#   E2 (K+V single-c line search):           0.5297 (n=1)
+#   constOptC165 (n=2 mean):                 0.5028
+#   K+V twoScale 9-pair line search:         0.5019 (n=1)
+#   A3 (absmax/6 K+V):                       0.4968
+#
+# Hypothesis: if V's two-scale signal is real, this should beat the
+# K+V twoScale (0.5019) by removing the K-side dead weight, and possibly
+# match or beat E2 (0.5297) by adding V-side adaptation E2 lacks.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_K_optScale_V_twoScale_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"

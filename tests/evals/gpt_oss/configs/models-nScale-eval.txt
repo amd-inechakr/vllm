@@ -1,0 +1,2 @@
+gpt-oss-20b-fp4fp16-g32-nScale-native.yaml
+gpt-oss-20b-fp4fp16-g32-K-optScale-V-nScale-native.yaml

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+#
+# Quality-experiment variant for the FP4 KV-quant comparison sweep on
+# gpt-oss-20b GPQA. See FP4_KV_QUANT_GPQA_SWEEP.md "What this suggests we
+# could test" section.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.30
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_K_NC_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"

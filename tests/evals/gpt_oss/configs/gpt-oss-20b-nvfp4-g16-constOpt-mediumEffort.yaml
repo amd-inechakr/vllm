@@ -1,0 +1,9 @@
+# Medium-effort NVFP4 K+V (group=16, FP4 E2M1 + per-block E4M3 scale).
+# NVIDIA Blackwell-aligned FP4 format with 3-mantissa signed FP8 scale.
+# Tested via fakequant on AMD MI355.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+enforce_eager: false
+server_args: "--kv-cache-dtype nvfp4_g16_constOpt_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.5"

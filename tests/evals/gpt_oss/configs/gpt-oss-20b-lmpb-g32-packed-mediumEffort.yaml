@@ -1,0 +1,16 @@
+# Packed v3 kernel for the K+V LMpb noNormfold noVRotation winner.
+# Equivalent algorithm to fp4fp16_g32_lmpb_noNormfold_noVRotation_native
+# (the +1.6σ fakequant winner at 0.6736 GPQA medium on gpt-oss-20b),
+# but routed through the packed lmpb_g32_packed cache layout and the v3
+# unified-attention kernel instead of the fakequant interposer.
+#
+# Required env: VLLM_TQ_DECODE_V3=1 (the LMpb dispatch is wired only into
+# the v3 path; v1/v2 decode kernels do not implement the LMpb branch).
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+enforce_eager: false
+server_args: "--kv-cache-dtype lmpb_g32_packed --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.4"
+env:
+  VLLM_TQ_DECODE_V3: "1"

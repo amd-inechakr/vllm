@@ -1,0 +1,21 @@
+# Production TQ-t4nc with learned R replacing the default Sylvester
+# Hadamard rotation on K-side, only for layers 18 and 23 (the most heavy-
+# tailed K layers per the kv_distribution_analysis). All other layers keep
+# Hadamard. V-side is production uniform-int4-per-token (no LUT, no
+# rotation), so this is exactly TQ-t4nc with two K rotations swapped.
+#
+# Learned R was fit via Cayley-parameterized R = H @ Cayley(A) on K
+# activations from layers 18, 23 only. Reduced per-layer Lloyd-quant MSE
+# by 7-10% on the training-set layers (regressed others by 0-4% — that's
+# why we apply R only to 18, 23).
+#
+# Reference: TQ-t4nc baseline at medium effort = 0.6471.
+# If learned R helps on those 2 layers, expect a small positive delta.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+env:
+  TQ_LEARNED_K_R_PATH: "/root/rotorquant/tq_longbench/findings/fp4/data/learned_R_K.npy"
+  TQ_LEARNED_K_R_LAYERS: "18,23"
+server_args: "--kv-cache-dtype turboquant_4bit_nc --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 1 --gpu-memory-utilization 0.5"

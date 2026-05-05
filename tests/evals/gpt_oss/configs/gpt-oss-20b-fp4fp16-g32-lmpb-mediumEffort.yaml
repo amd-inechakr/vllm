@@ -1,0 +1,14 @@
+# Medium-reasoning-effort variant of FULL K+V LMpb (16-centroid Lloyd-Max
+# with per-block absmax adaptation on BOTH K and V sides). Pairs with the
+# K-only LMpb apples-to-apples variant for K-vs-V decomposition at medium
+# effort (low-effort decomposition was at the noise floor).
+#
+# Low-effort reference: K+V LMpb = 0.5631 (single-seed)
+# Low-effort apples-to-apples K-only: 0.5480
+# Medium-effort apples-to-apples K-only: 0.6402 (just measured)
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_lmpb_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.7"

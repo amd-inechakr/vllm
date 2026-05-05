@@ -1,0 +1,29 @@
+# INT4 (uniform 15-level signed) K+V variant with single-c global scale.
+# Same rot+fold pipeline as FP4 constOpt; only the codebook changes.
+#
+# Synthetic comparison vs FP4 1-scale (data/fp4_vs_int4_n_scale_results.json):
+#   FP4  1-scale: -0.07 ENOB vs Lloyd-Max
+#   INT4 1-scale: +0.02 ENOB vs Lloyd-Max  (slightly beats Lloyd!)
+#
+# INT4 1-scale beats FP4 1-scale by +0.09 ENOB on synthetic because uniform
+# integer spacing is better-aligned with Lloyd-Max's geometric centroid
+# spacing than FP4's exponential codepoint spacing.
+#
+# Tests whether the FP4 nScale GPQA win (0.5492 vs FP4 constOpt 0.5028,
+# +4.6 pp) decomposes as:
+#   ~half from FP4→INT4 codebook switch  ← THIS variant
+#   ~half from 1-scale→8-scale per-magnitude flexibility
+#
+# Default constant: c = 0.13604 (synthetic-fitted, slightly below natural 1/7).
+# Override via INT4_CONSTANT_C env var.
+#
+# Reference scores (single-seed unless noted):
+#   ref_tq_t4nc int4 (production):                0.5385
+#   FP4 K+V nScale (per-magnitude const):         0.5492
+#   E2 (FP4 K+V optScale single-c line search):   0.5297
+#   constOptC165 (FP4 K+V single c=0.165):        0.5028 (n=2 mean)
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype int4_g32_constOpt_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.2"

@@ -1,0 +1,15 @@
+# Variant E: K=LMpb-noNormfold + V=INT4-perblock-constOpt-noRot-noNormfold
+# The leanest V kernel candidate: no codebook on V (uniform int4 spacing),
+# no V rotation, no V normfold, no V codebook LUT. Just decode 4-bit signed
+# int + multiply by absmax × c.
+#
+# Compare to:
+#   K+V LMpb-noNormfold-noVRotation : 0.6736 (V uses Lloyd codebook)
+#   K+V LMpb-noNormfold (V rotated) : 0.6749
+# If E matches these within noise, V doesn't need a codebook at all.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "medium"
+eval_timeout_seconds: 14400
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_K_lmpb_noNormfold_V_int4PerBlock_noRot_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2 --gpu-memory-utilization 0.5"

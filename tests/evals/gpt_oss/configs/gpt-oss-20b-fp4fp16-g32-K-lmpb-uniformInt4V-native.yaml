@@ -1,0 +1,27 @@
+# Apples-to-apples LMpb K vs TQ-Lloyd K isolation.
+#
+# K = FP4 + Hadamard rotation + per-token L2 normfold + LMpb 16-centroid
+#     sign-symmetric Lloyd codebook + per-block absmax adaptation.
+# V = TQ uniform-int4 (per-token min/max, no rotation, no codebook) — exactly
+#     what production TQ-t4nc uses on the V slot.
+#
+# This pairs with `fp4fp16_g32_lmpb_native` (which puts BOTH K and V through
+# LMpb) to decompose the +2.46 pp gpt-oss-20b GPQA win into:
+#   - K-side change: per-token L2 → per-block absmax + Lloyd-codebook unchanged
+#   - V-side change: uniform-int4-per-token → Lloyd+rot+per-block-absmax
+#
+# Reference rows (single-seed unless noted):
+#   ref_tq_t4nc                              : 0.5385 (= TQ-Lloyd K + uniformInt4 V, our reference)
+#   K+V LMpb (lmpb_native)                   : 0.5631
+#   K+V FP4 nScale                           : 0.5492
+#   K=optScale + V=nScale                    : 0.5253
+#   K=optScale + V=uniformInt4 (E2-like)     : (untested in this branch)
+#
+# Apples-to-apples expectation: this row should land near or above 0.5385.
+# If it matches lmpb_native (0.5631), the win is K-only; if it matches
+# constOpt (0.50-0.52), V is doing all the work.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "low"
+enforce_eager: false
+server_args: "--kv-cache-dtype fp4fp16_g32_K_lmpb_uniformInt4V_native --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 2"

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+# High-reasoning-effort variant of TQ-t4nc baseline. Same dispatch as the
+# `low` variant; only reasoning_effort differs. Re-run for apples-to-apples
+# comparison with K-LMpb-uniformInt4V at high effort to surface real K-side
+# accuracy signal above the ~2 pp single-seed noise floor at low effort.
+model_name: "openai/gpt-oss-20b"
+metric_threshold: 0.0
+reasoning_effort: "high"
+eval_timeout_seconds: 36000  # 10h; high-effort GPQA exceeds the 30-min default
+server_args: "--kv-cache-dtype turboquant_4bit_nc --kv_cache_dtype_skip_layers sliding_window --tensor-parallel-size 4 --gpu-memory-utilization 0.4"
