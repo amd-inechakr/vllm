@@ -1,1 +1,0 @@
-gpt-oss-20b-K-lmpb-noNormfold-V-int4PerBlock-noRot-mediumEffort.yaml

@@ -1,1 +1,0 @@
-gpt-oss-20b-K-tqLloyd-rot-V-tqLloyd-noRot-mediumEffort.yaml
